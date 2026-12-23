@@ -42,6 +42,9 @@ extension NIOSSHSignature {
 
         case ecdsaP521(P521.Signing.ECDSASignature)
 
+        /// A client's own signature, only ever written: no reader makes one.
+        case rsaSHA512(Data)
+
         internal enum RawBytes {
             case byteBuffer(ByteBuffer)
             case data(Data)
@@ -59,6 +62,9 @@ extension NIOSSHSignature {
 
     /// The prefix of a P521 ECDSA public key.
     fileprivate static let ecdsaP521SignaturePrefix = "ecdsa-sha2-nistp521".utf8
+
+    /// The prefix of an RSA signature with SHA-512 (RFC 8332).
+    internal static let rsaSHA512SignaturePrefix = "rsa-sha2-512".utf8
 }
 
 extension NIOSSHSignature.BackingSignature.RawBytes: Equatable {
@@ -93,10 +99,13 @@ extension NIOSSHSignature.BackingSignature: Equatable {
             return lhs.rawRepresentation == rhs.rawRepresentation
         case (.ecdsaP521(let lhs), .ecdsaP521(let rhs)):
             return lhs.rawRepresentation == rhs.rawRepresentation
+        case (.rsaSHA512(let lhs), .rsaSHA512(let rhs)):
+            return lhs == rhs
         case (.ed25519, _),
             (.ecdsaP256, _),
             (.ecdsaP384, _),
-            (.ecdsaP521, _):
+            (.ecdsaP521, _),
+            (.rsaSHA512, _):
             return false
         }
     }
@@ -117,6 +126,9 @@ extension NIOSSHSignature.BackingSignature: Hashable {
         case .ecdsaP521(let sig):
             hasher.combine(3)
             hasher.combine(sig.rawRepresentation)
+        case .rsaSHA512(let bytes):
+            hasher.combine(4)
+            hasher.combine(bytes)
         }
     }
 }
@@ -134,6 +146,9 @@ extension ByteBuffer {
             return self.writeECDSAP384Signature(baseSignature: sig)
         case .ecdsaP521(let sig):
             return self.writeECDSAP521Signature(baseSignature: sig)
+        case .rsaSHA512(let bytes):
+            // The signature is one string as long as the modulus, not an mpint (RFC 8332 §3).
+            return self.writeSSHString(NIOSSHSignature.rsaSHA512SignaturePrefix) + self.writeSSHString(bytes)
         }
     }
 

@@ -58,6 +58,12 @@ public struct NIOSSHPrivateKey: Sendable {
     }
     #endif
 
+    #if canImport(Security)
+    internal init(rsaClientKey key: RSAClientKey) {
+        self.backingKey = .rsa(key)
+    }
+    #endif
+
     // The algorithms that apply to this host key.
     internal var hostKeyAlgorithms: [Substring] {
         switch self.backingKey {
@@ -73,6 +79,11 @@ public struct NIOSSHPrivateKey: Sendable {
         case .secureEnclaveP256:
             return ["ecdsa-sha2-nistp256"]
         #endif
+        #if canImport(Security)
+        case .rsa:
+            // A client's key only: a server never offers it.
+            return []
+        #endif
         }
     }
 }
@@ -87,6 +98,10 @@ extension NIOSSHPrivateKey {
 
         #if canImport(Darwin)
         case secureEnclaveP256(SecureEnclave.P256.Signing.PrivateKey)
+        #endif
+
+        #if canImport(Security)
+        case rsa(RSAClientKey)
         #endif
     }
 }
@@ -122,6 +137,11 @@ extension NIOSSHPrivateKey {
             }
             return NIOSSHSignature(backingSignature: .ecdsaP256(signature))
         #endif
+        #if canImport(Security)
+        case .rsa:
+            // This signs a key exchange, which only a server's host key does.
+            throw NIOSSHError.invalidRSAKey
+        #endif
         }
     }
 
@@ -144,6 +164,11 @@ extension NIOSSHPrivateKey {
             let signature = try key.signature(for: payload.bytes.readableBytesView)
             return NIOSSHSignature(backingSignature: .ecdsaP256(signature))
         #endif
+        #if canImport(Security)
+        case .rsa(let key):
+            let signature = try key.sign(Data(payload.bytes.readableBytesView))
+            return NIOSSHSignature(backingSignature: .rsaSHA512(signature))
+        #endif
         }
     }
 }
@@ -163,6 +188,12 @@ extension NIOSSHPrivateKey {
         #if canImport(Darwin)
         case .secureEnclaveP256(let privateKey):
             return NIOSSHPublicKey(backingKey: .ecdsaP256(privateKey.publicKey))
+        #endif
+        #if canImport(Security)
+        case .rsa(let privateKey):
+            return NIOSSHPublicKey(
+                backingKey: .rsa(exponent: privateKey.publicExponent, modulus: privateKey.modulus)
+            )
         #endif
         }
     }

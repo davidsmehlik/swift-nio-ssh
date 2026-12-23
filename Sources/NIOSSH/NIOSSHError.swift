@@ -57,6 +57,8 @@ extension NIOSSHError {
 
     internal static let invalidKeySize = NIOSSHError(type: .invalidKeySize, diagnostics: nil)
 
+    internal static let invalidRSAKey = NIOSSHError(type: .invalidRSAKey, diagnostics: nil)
+
     internal static let insufficientPadding = NIOSSHError(type: .insufficientPadding, diagnostics: nil)
 
     internal static let excessPadding = NIOSSHError(type: .excessPadding, diagnostics: nil)
@@ -192,6 +194,7 @@ extension NIOSSHError {
             case invalidEncryptedPacketLength
             case invalidDecryptedPlaintextLength
             case invalidKeySize
+            case invalidRSAKey
             case insufficientPadding
             case excessPadding
             case unknownPublicKey
@@ -241,6 +244,9 @@ extension NIOSSHError {
 
         /// The generated key size was invalid for the given encryption scheme.
         public static let invalidKeySize: ErrorType = .init(.invalidKeySize)
+
+        /// An RSA private key could not be read, or its numbers do not belong together.
+        public static let invalidRSAKey: ErrorType = .init(.invalidRSAKey)
 
         /// A packet was decrypted that had insufficient padding.
         public static let insufficientPadding: ErrorType = .init(.insufficientPadding)

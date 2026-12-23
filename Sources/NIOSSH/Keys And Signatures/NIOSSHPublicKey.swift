@@ -99,7 +99,8 @@ extension NIOSSHPublicKey {
         case (.ed25519, _),
             (.ecdsaP256, _),
             (.ecdsaP384, _),
-            (.ecdsaP521, _):
+            (.ecdsaP521, _),
+            (.rsa, _):
             return false
         }
     }
@@ -121,7 +122,8 @@ extension NIOSSHPublicKey {
         case (.ed25519, _),
             (.ecdsaP256, _),
             (.ecdsaP384, _),
-            (.ecdsaP521, _):
+            (.ecdsaP521, _),
+            (.rsa, _):
             return false
         }
     }
@@ -143,7 +145,8 @@ extension NIOSSHPublicKey {
         case (.ed25519, _),
             (.ecdsaP256, _),
             (.ecdsaP384, _),
-            (.ecdsaP521, _):
+            (.ecdsaP521, _),
+            (.rsa, _):
             return false
         }
     }
@@ -157,6 +160,8 @@ extension NIOSSHPublicKey {
         case ecdsaP256(P256.Signing.PublicKey)
         case ecdsaP384(P384.Signing.PublicKey)
         case ecdsaP521(P521.Signing.PublicKey)
+        /// A client's own key, only ever written: no reader makes one.
+        case rsa(exponent: Data, modulus: Data)
         case certified(NIOSSHCertifiedPublicKey)  // This case recursively contains `NIOSSHPublicKey`.
     }
 
@@ -172,6 +177,9 @@ extension NIOSSHPublicKey {
     /// The prefix of a P521 ECDSA public key.
     internal static let ecdsaP521PublicKeyPrefix = "ecdsa-sha2-nistp521".utf8
 
+    /// The prefix of an RSA public key.
+    internal static let rsaPublicKeyPrefix = "ssh-rsa".utf8
+
     internal var keyPrefix: String.UTF8View {
         switch self.backingKey {
         case .ed25519:
@@ -182,9 +190,20 @@ extension NIOSSHPublicKey {
             return Self.ecdsaP384PublicKeyPrefix
         case .ecdsaP521:
             return Self.ecdsaP521PublicKeyPrefix
+        case .rsa:
+            return Self.rsaPublicKeyPrefix
         case .certified(let base):
             return base.keyPrefix
         }
+    }
+
+    /// The algorithm a user authentication request names. An RSA key's differs from its prefix: `ssh-rsa` as an
+    /// algorithm means a SHA-1 signature (RFC 8332).
+    internal var userAuthAlgorithm: String.UTF8View {
+        if case .rsa = self.backingKey {
+            return NIOSSHSignature.rsaSHA512SignaturePrefix
+        }
+        return self.keyPrefix
     }
 
     internal static var knownAlgorithms: [String.UTF8View] {
@@ -207,12 +226,15 @@ extension NIOSSHPublicKey.BackingKey: Equatable {
             return lhs.rawRepresentation == rhs.rawRepresentation
         case (.ecdsaP521(let lhs), .ecdsaP521(let rhs)):
             return lhs.rawRepresentation == rhs.rawRepresentation
+        case (.rsa(let lhsExponent, let lhsModulus), .rsa(let rhsExponent, let rhsModulus)):
+            return lhsExponent == rhsExponent && lhsModulus == rhsModulus
         case (.certified(let lhs), .certified(let rhs)):
             return lhs == rhs
         case (.ed25519, _),
             (.ecdsaP256, _),
             (.ecdsaP384, _),
             (.ecdsaP521, _),
+            (.rsa, _),
             (.certified, _):
             return false
         }
@@ -237,6 +259,10 @@ extension NIOSSHPublicKey.BackingKey: Hashable {
         case .certified(let pkey):
             hasher.combine(5)
             hasher.combine(pkey)
+        case .rsa(let exponent, let modulus):
+            hasher.combine(6)
+            hasher.combine(exponent)
+            hasher.combine(modulus)
         }
     }
 }
@@ -260,6 +286,9 @@ extension ByteBuffer {
         case .ecdsaP521(let key):
             writtenBytes += self.writeSSHString(NIOSSHPublicKey.ecdsaP521PublicKeyPrefix)
             writtenBytes += self.writeECDSAP521PublicKey(baseKey: key)
+        case .rsa(let exponent, let modulus):
+            writtenBytes += self.writeSSHString(NIOSSHPublicKey.rsaPublicKeyPrefix)
+            writtenBytes += self.writeRSAPublicKey(exponent: exponent, modulus: modulus)
         case .certified(let key):
             return self.writeCertifiedKey(key)
         }
@@ -281,6 +310,8 @@ extension ByteBuffer {
             return self.writeECDSAP384PublicKey(baseKey: key)
         case .ecdsaP521(let key):
             return self.writeECDSAP521PublicKey(baseKey: key)
+        case .rsa(let exponent, let modulus):
+            return self.writeRSAPublicKey(exponent: exponent, modulus: modulus)
         case .certified:
             preconditionFailure("Certified keys are the only callers of this method, and cannot contain themselves")
         }
@@ -320,6 +351,11 @@ extension ByteBuffer {
     private mutating func writeEd25519PublicKey(baseKey: Curve25519.Signing.PublicKey) -> Int {
         // For Ed25519 the key format is  Q as a String.
         self.writeSSHString(baseKey.rawRepresentation)
+    }
+
+    private mutating func writeRSAPublicKey(exponent: Data, modulus: Data) -> Int {
+        // For RSA, the key format is `mpint e` followed by `mpint n`.
+        self.writePositiveMPInt(exponent) + self.writePositiveMPInt(modulus)
     }
 
     private mutating func writeECDSAP256PublicKey(baseKey: P256.Signing.PublicKey) -> Int {
